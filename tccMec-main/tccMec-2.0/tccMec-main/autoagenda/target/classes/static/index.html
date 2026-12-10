@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoAgenda</title>
+<style>
+:root{--bg:#f5f6f8;--c:#fff;--t:#1b2430;--m:#667085;--b:#dde1e7;--p:#e8590c;--e:#c92a2a;--o:#2b8a3e}
+@media(prefers-color-scheme:dark){:root{--bg:#14181f;--c:#1e242d;--t:#eef1f5;--m:#9aa4b2;--b:#323a46;--p:#ff8a4c;--e:#ff8787;--o:#69db7c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:16px}.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:16px;margin-bottom:16px}
+input,select,textarea,button{font:inherit;padding:9px;border:1px solid var(--b);border-radius:8px;background:var(--bg);color:var(--t);width:100%}
+button{cursor:pointer;width:auto;background:var(--c)}button.p{background:var(--p);color:#fff;border-color:var(--p)}button:disabled{opacity:.5;cursor:not-allowed}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}label{font-size:13px;color:var(--m);display:block;margin-top:8px}
+.s{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.s button.sel{background:var(--p);color:#fff}.s button:disabled{opacity:.4;text-decoration:line-through;cursor:not-allowed}
+.m{padding:9px;border-radius:8px;margin-top:8px}.m.e{color:var(--e)}.m.o{color:var(--o)}
+.t span{display:inline-block;padding:3px 10px;margin:2px;border-radius:99px;background:var(--b);font-size:12px}.t .c{background:var(--p);color:#fff}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.top a{color:var(--m);font-size:13px}
+small{color:var(--m)}
+</style></head><body><main>
+<div class="top"><h1>AutoAgenda</h1><a href="/painel.html">Área da oficina</a></div>
+<div class="card"><h2>Agendar</h2><div class="g">
+<div><label>Nome</label><input id="nome" maxlength="100"></div><div><label>WhatsApp (com DDD)</label><input id="tel" placeholder="(27) 99999-0000" maxlength="20"></div>
+<div><label>Placa</label><input id="placa" maxlength="8" placeholder="ABC1D23" style="text-transform:uppercase"></div><div><label>Modelo</label><input id="modelo" maxlength="60"></div>
+<div><label>Serviço</label><select id="servico"><option>Diagnóstico</option><option>Revisão</option><option>Freios</option><option>Suspensão</option><option>Elétrica</option></select></div>
+<div><label>Data</label><input type="date" id="data"></div></div>
+<label>Horário (mínimo 2h de antecedência)</label><div class="s" id="slots"><small>Escolha uma data para ver os horários.</small></div>
+<label>Defeito</label><textarea id="descricao" rows="2" maxlength="1000"></textarea>
+<label>Fotos/vídeos (opcional – até 5 arquivos de 20 MB: JPG, PNG, WEBP, MP4 ou MOV)</label>
+<input type="file" id="mid" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime">
+<label><input type="checkbox" id="lgpd" style="width:auto"> Autorizo o uso dos meus dados para este atendimento (LGPD)</label>
+<p><button class="p" id="btn" onclick="agendar()">Confirmar</button></p><div id="msg"></div></div>
+<div class="card"><h2>Acompanhar veículo</h2><div class="g"><input id="bp" placeholder="Placa" maxlength="8" style="text-transform:uppercase"><div><button onclick="consultar()">Consultar</button></div></div><div id="res"></div></div>
+</main><script>
+let sel=null,STS=[];const $=i=>document.getElementById(i);
+const fmt=s=>s.replace("T"," ").slice(0,16);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const msg=(t,c)=>$("msg").innerHTML=`<div class="m ${c}">${esc(t)}</div>`;
+/* Data de hoje no horário do computador (toISOString usaria UTC e pularia o dia depois das 21h). */
+const hojeLocal=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+/* Lê a resposta como JSON; se vier algo estranho, devolve um objeto vazio em vez de quebrar. */
+const lerJson=async r=>{try{return await r.json()}catch(e){return {}}};
+async function slots(){sel=null;const d=$("data").value;if(!d){$("slots").innerHTML="";return}
+ const r=await fetch("/api/horarios?data="+encodeURIComponent(d));
+ if(!r.ok){$("slots").innerHTML='<div class="m e">Não foi possível carregar os horários.</div>';return}
+ const l=await r.json();
+ $("slots").innerHTML=l.map(h=>`<button ${h.disponivel?"":"disabled"} onclick="pick(this,'${h.hora}')">${h.hora}</button>`).join("")}
+function pick(b,h){sel=$("data").value+"T"+h+":00";document.querySelectorAll("#slots button").forEach(x=>x.classList.remove("sel"));b.classList.add("sel")}
+async function agendar(){
+ if(!sel)return msg("Escolha um horário.","e");
+ const arqs=[...$("mid").files];
+ if(arqs.length>5)return msg("Envie no máximo 5 arquivos.","e");
+ if(arqs.some(f=>f.size>20*1024*1024))return msg("Cada arquivo pode ter no máximo 20 MB.","e");
+ const dados={nome:$("nome").value,telefone:$("tel").value,placa:$("placa").value,modelo:$("modelo").value,servico:$("servico").value,
+  descricao:$("descricao").value,horario:sel,consentimentoLgpd:$("lgpd").checked};
+ const fd=new FormData();
+ fd.append("dados",new Blob([JSON.stringify(dados)],{type:"application/json"}));
+ arqs.forEach(f=>fd.append("arquivos",f));
+ $("btn").disabled=true;
+ try{
+  const r=await fetch("/api/agendamentos",{method:"POST",body:fd});
+  const j=await lerJson(r);
+  if(!r.ok)return msg(j.erro||"Erro ao agendar. Tente novamente.","e");
+  msg("Agendado: "+fmt(j.horario)+" (Box "+j.box+").","o");
+  $("bp").value=j.placa;$("descricao").value="";$("mid").value="";$("lgpd").checked=false;slots();consultar()
+ }catch(e){msg("Sem conexão com o servidor. Tente novamente.","e")}
+ finally{$("btn").disabled=false}}
+async function consultar(){
+ const r=await fetch("/api/agendamentos/placa/"+encodeURIComponent($("bp").value.trim()));
+ if(!r.ok){$("res").innerHTML='<div class="m e">Não foi possível consultar agora.</div>';return}
+ const l=await r.json();
+ $("res").innerHTML=l.length?l.map(a=>{const i=STS.findIndex(s=>s.codigo===a.status);
+  return `<p><b>${esc(a.modelo)}</b> – ${esc(a.servico)} – ${fmt(a.horario)}</p><div class="t">${STS.map((s,j)=>`<span class="${j===i?"c":""}">${s.rotulo}</span>`).join("")}</div>`}).join(""):'<div class="m e">Nada encontrado.</div>'}
+$("data").onchange=slots;$("data").min=hojeLocal();
+(async()=>{try{STS=await (await fetch("/api/status")).json();STS=STS.filter(s=>s.codigo!=="CANCELADO").concat(STS.filter(s=>s.codigo==="CANCELADO"))}catch(e){}})();
+</script></body></html>

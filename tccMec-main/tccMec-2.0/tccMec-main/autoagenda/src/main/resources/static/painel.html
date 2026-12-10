@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoAgenda – Painel da oficina</title>
+<style>
+:root{--bg:#f5f6f8;--c:#fff;--t:#1b2430;--m:#667085;--b:#dde1e7;--p:#e8590c;--e:#c92a2a;--o:#2b8a3e}
+@media(prefers-color-scheme:dark){:root{--bg:#14181f;--c:#1e242d;--t:#eef1f5;--m:#9aa4b2;--b:#323a46;--p:#ff8a4c;--e:#ff8787;--o:#69db7c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:16px}.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:16px;margin-bottom:16px}
+select,button{font:inherit;padding:7px 9px;border:1px solid var(--b);border-radius:8px;background:var(--bg);color:var(--t)}
+button{cursor:pointer;background:var(--c)}button.x{color:var(--e);border-color:var(--e)}
+.m{padding:9px;border-radius:8px;margin-top:8px}.m.e{color:var(--e)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px;border-bottom:1px solid var(--b);white-space:nowrap;vertical-align:top}.w{overflow-x:auto}
+tr.cancelado td{opacity:.5}td.d{white-space:normal;max-width:240px}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.top a{color:var(--m);font-size:13px}
+a.mid{color:var(--p);margin-right:6px}
+</style></head><body><main>
+<div class="top"><h1>Painel da oficina</h1><a href="/">← Voltar ao site do cliente</a></div>
+<div id="aviso"></div>
+<div class="card"><h2>Agendamentos</h2><div class="w"><table><thead><tr><th>Horário</th><th>Box</th><th>Cliente</th><th>Telefone</th><th>Placa</th><th>Veículo</th><th>Serviço</th><th>Defeito</th><th>Anexos</th><th>Status</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<div class="card"><h2>Notificações enviadas</h2><div id="nl"></div></div>
+</main><script>
+let STS=[];const $=i=>document.getElementById(i);
+const fmt=s=>s.replace("T"," ").slice(0,16);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rotulo=c=>(STS.find(s=>s.codigo===c)||{rotulo:c}).rotulo;
+const aviso=t=>$("aviso").innerHTML=t?`<div class="m e">${esc(t)}</div>`:"";
+const lerJson=async r=>{try{return await r.json()}catch(e){return {}}};
+async function painel(){
+ /* Não redesenha enquanto a pessoa está com uma lista de status aberta (senão ela fecharia sozinha). */
+ if(document.activeElement&&document.activeElement.tagName==="SELECT")return;
+ try{
+  const r=await fetch("/api/painel/agendamentos");
+  if(r.status===401||r.status===403){aviso("Sessão expirada ou sem permissão. Recarregue a página e entre com o usuário e a senha da oficina.");return}
+  if(!r.ok){aviso("Erro ao carregar os agendamentos.");return}
+  aviso("");
+  const l=await r.json();
+  $("tb").innerHTML=l.map(a=>{
+   const opcoes=[a.status,...a.proximos].map(c=>`<option value="${c}" ${c===a.status?"selected":""}>${esc(rotulo(c))}</option>`).join("");
+   const anexos=(a.midias||[]).map((n,i)=>`<a class="mid" target="_blank" rel="noopener" href="/api/painel/agendamentos/${a.id}/midias/${encodeURIComponent(n)}">${i+1}</a>`).join("")||"–";
+   const final=a.proximos.length===0;
+   return `<tr class="${a.status==="CANCELADO"?"cancelado":""}"><td>${fmt(a.horario)}</td><td>${a.box??"–"}</td><td>${esc(a.nome)}</td><td>${esc(a.telefone)}</td><td>${esc(a.placa)}</td><td>${esc(a.modelo)}</td><td>${esc(a.servico)}</td><td class="d">${esc(a.descricao)}</td><td>${anexos}</td>
+   <td>${final?esc(rotulo(a.status)):`<select onchange="mudar(${a.id},this.value)">${opcoes}</select>`}</td>
+   <td>${final?"":`<button class="x" onclick="cancelar(${a.id},'${esc(a.placa)}')">Cancelar</button>`}</td></tr>`}).join("")||'<tr><td colspan="11">Nenhum agendamento.</td></tr>';
+  const nr=await fetch("/api/painel/notificacoes");
+  if(nr.ok){const n=await nr.json();
+   $("nl").innerHTML=n.map(x=>`<div style="font-size:13px;color:var(--m)">${fmt(x.quando)} → ${esc(x.destino)}: ${esc(x.texto)}</div>`).join("")||"Sem notificações."}
+ }catch(e){aviso("Sem conexão com o servidor.")}}
+async function mudar(id,s){
+ const r=await fetch(`/api/painel/agendamentos/${id}/status`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:s})});
+ if(!r.ok){const j=await lerJson(r);alert(j.erro||"Não foi possível mudar o status.")}
+ document.activeElement&&document.activeElement.blur();painel()}
+function cancelar(id,placa){
+ if(!confirm("Cancelar o agendamento do veículo "+placa+"? O cliente será notificado e esta ação não pode ser desfeita."))return;
+ mudar(id,"CANCELADO")}
+(async()=>{try{STS=await (await fetch("/api/status")).json()}catch(e){}painel();setInterval(painel,5000)})();
+</script></body></html>
